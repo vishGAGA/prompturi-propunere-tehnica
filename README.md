@@ -1,11 +1,37 @@
-# Prompturi Propunere Tehnică — Servicii de Proiectare
+# Prompturi Propunere Tehnică — Proiectare / Proiectare + Execuție
 
-Pagină web cu prompturile de generare (task-prompts) pentru capitolele unei propuneri tehnice
-de servicii de proiectare (structură SICAP/SEAP), pe baza cuprinsului integrat de proiectare.
+Pagină web cu descrierile (task-prompts) pentru capitolele unei propuneri tehnice din construcții
+— structură SICAP/SEAP, contracte de proiectare și de proiectare + execuție.
 
 - Conținutul este **criptat AES-256-GCM** direct în `index.html`; accesul se face cu utilizator și parolă.
-- Prompturile pot fi **editate** direct în pagină (modificările se salvează local, în browser).
-- Butonul **„Îmbunătățește”** extinde un prompt ca dimensiune, context și calitate (prin API-ul Claude sau prin copierea unui meta-prompt în orice AI).
-- Butonul **„Descarcă HTML actualizat”** regenerează `index.html` cu prompturile curente (și, opțional, cu o parolă nouă) — fișierul descărcat se încarcă în acest repository pentru a publica modificările.
+  După prima autentificare rămâi conectat pe dispozitiv până apeși „Ieșire”.
+- **208 descrieri de nivel expert**, fiecare structurată pe ROL / SURSE ȘI EXTRAGERE / CONȚINUT /
+  VERIFICĂRI / CAPCANE / FORMĂ, ancorate în documentația licitației (caiet de sarcini, fișă de date,
+  formulare, clarificări, contract) și în documentațiile tehnice ale proiectului.
+- **🎯 Indicații & regenerare** la fiecare capitol: dai indicații în limbaj natural, bifezi recomandările
+  skill-ului și regenerezi descrierea; poți reveni la versiunea anterioară.
+- **🗂 Arhivă** de proiecte-licitații (documente licitație + propunere tehnică), pe care rulează skill-ul
+  de analiză; rezultatele se combină într-un corpus de recomandări care se îmbunătățește cu fiecare
+  licitație adăugată. Datele rămân local, în browser (IndexedDB).
+- **„Descarcă HTML actualizat”** regenerează `index.html` cu descrierile curente (opțional cu parolă nouă).
+
+## Funcțiile AI — prin abonamentul Claude Code, fără cheie API
+
+Deschide un Terminal în folderul proiectului și rulează:
+
+```bash
+node bridge/ptp-bridge.mjs
+```
+
+Apoi deschide **http://localhost:8791**. Pagina detectează automat puntea și folosește abonamentul tău
+Claude Code pentru „Îmbunătățește”, „Regenerează descrierea” și rularea skill-ului.
+
+Puntea ascultă doar pe `127.0.0.1` și rulează `claude -p` fără unelte (doar generare de text).
+Dacă apare eroare de autentificare, rulează o dată `claude` în Terminal și autentifică-te cu abonamentul tău.
+
+Opțional: `PTP_MODEL=sonnet node bridge/ptp-bridge.mjs` (model), `PTP_PORT=9000` (port).
+
+Alternativ, se poate configura o cheie API Anthropic din ⚙ Conexiune — singura variantă care poate
+trimite documente PDF către model (prin punte, documentele se încarcă în format DOCX/TXT).
 
 Publicat prin GitHub Pages.
