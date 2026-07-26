@@ -10,6 +10,10 @@ Pagină web cu descrierile (task-prompts) pentru capitolele unei propuneri tehni
   formulare, clarificări, contract) și în documentațiile tehnice ale proiectului.
 - **🎯 Indicații & regenerare** la fiecare capitol: dai indicații în limbaj natural, bifezi recomandările
   skill-ului și regenerezi descrierea; poți reveni la versiunea anterioară.
+- **Salvare definitivă** — descrierile îmbunătățite devin textul oficial: dispar marcajele „modificat”,
+  rezistă la reîncărcare și, cu puntea pornită, se scriu direct în `index.html` (recriptat cu aceeași
+  parolă, cu copie de siguranță `index.html.bak`). Se face automat la finalul rulării în masă sau manual,
+  din butonul „💾 Salvează definitiv”.
 - **⚡ Îmbunătățește tot** — rulează îmbunătățirea pe toate capitolele deodată, fără să intri în fiecare.
   Apelurile sunt eșalonate (paralelism 1–3, pauză configurabilă între ele), cu progres live, pauză, oprire,
   reluarea doar a celor eșuate și reîncercare automată la erori temporare. Fiecare capitol păstrează

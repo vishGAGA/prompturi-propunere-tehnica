@@ -186,6 +186,27 @@ const server = createServer(async (req, res) => {
     return;
   }
 
+  // Salvarea definitivă a paginii: rescrie index.html cu descrierile consolidate
+  if (url.pathname === "/api/save-html" && req.method === "POST") {
+    let html = "";
+    req.on("data", c => { html += c; if (html.length > 200e6) req.destroy(); });
+    req.on("end", async () => {
+      if (!html.includes("/*__PAYLOAD__*/") || html.length < 50000)
+        return json(res, 400, { error: "conținut invalid — salvarea a fost oprită" });
+      try {
+        const vechi = await readFile(INDEX, "utf8").catch(() => null);
+        if (vechi) await writeFile(INDEX + ".bak", vechi, "utf8");
+        await writeFile(INDEX, html, "utf8");
+        console.log(`💾 index.html salvat (${(html.length / 1048576).toFixed(1)} MB); copia anterioară: index.html.bak`);
+        json(res, 200, { ok: true, octeti: html.length, backup: "index.html.bak" });
+      } catch (e) {
+        console.error("   ✖ salvare eșuată: " + e.message);
+        json(res, 500, { error: "nu pot scrie index.html: " + e.message });
+      }
+    });
+    return;
+  }
+
   // Interogare stare extragere
   if (url.pathname.startsWith("/api/extract/") && req.method === "GET") {
     const job = joburi.get(url.pathname.slice("/api/extract/".length));
