@@ -198,9 +198,13 @@ const server = createServer(async (req, res) => {
 
   if (url.pathname === "/api/claude" && req.method === "POST") {
     if (inFlight >= MAX_CONCURRENT) return json(res, 429, { error: "Prea multe cereri simultane. Așteaptă să se termine cea curentă." });
-    let body = "";
-    req.on("data", c => { body += c; if (body.length > 8e6) req.destroy(); });
+    let body = "", preaMare = false;
+    req.on("data", c => {
+      body += c;
+      if (body.length > 96e6 && !preaMare) { preaMare = true; json(res, 413, { error: "Cererea depășește 96 MB. Documentele trebuie procesate prin punte (text + OCR), nu trimise ca PDF brut." }); req.destroy(); }
+    });
     req.on("end", async () => {
+      if (preaMare) return;
       let payload;
       try { payload = JSON.parse(body); } catch { return json(res, 400, { error: "JSON invalid" }); }
       if (!payload.prompt) return json(res, 400, { error: "Lipsește `prompt`" });
