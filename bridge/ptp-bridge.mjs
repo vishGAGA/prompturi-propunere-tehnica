@@ -10,23 +10,30 @@
  */
 import { createServer } from "node:http";
 import { spawn } from "node:child_process";
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile, unlink, mkdir } from "node:fs/promises";
+import { createWriteStream } from "node:fs";
 import { dirname, join } from "node:path";
+import { tmpdir } from "node:os";
+import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const INDEX = join(HERE, "..", "index.html");
+const EXTRACTOR = join(HERE, "extract.py");
 const PORT = Number(process.env.PTP_PORT || 8791);
 const CLAUDE = process.env.PTP_CLAUDE_BIN || "claude";
+const PYTHON = process.env.PTP_PYTHON || "python3";
 const MODEL_DEFAULT = process.env.PTP_MODEL || "opus";
 const TIMEOUT_MS = Number(process.env.PTP_TIMEOUT_MS || 600000);
 const MAX_CONCURRENT = 2;
+const MAX_UPLOAD = Number(process.env.PTP_MAX_UPLOAD || 600 * 1024 * 1024); // 600 MB
 
 let inFlight = 0;
+const joburi = new Map();   // jobId -> {stare, pagina, total, mod, rezultat, eroare, nume}
 
 function cors(res, req) {
   res.setHeader("Access-Control-Allow-Origin", req.headers.origin || "*");
-  res.setHeader("Access-Control-Allow-Headers", "content-type");
+  res.setHeader("Access-Control-Allow-Headers", "content-type, x-filename");
   res.setHeader("Access-Control-Allow-Methods", "GET,POST,OPTIONS");
   res.setHeader("Access-Control-Allow-Private-Network", "true");
   res.setHeader("Access-Control-Max-Age", "86400");
@@ -90,6 +97,57 @@ function runClaude({ system, prompt, model }) {
   });
 }
 
+/** Extrage textul dintr-un fișier, cu OCR pentru paginile scanate. Rulează în fundal, cu progres. */
+function porneste_extragere(jobId, cale, nume) {
+  const job = { stare: "ruleaza", nume, pagina: 0, total: 0, mod: "", rezultat: null, eroare: null, la: Date.now() };
+  joburi.set(jobId, job);
+  const child = spawn(PYTHON, [EXTRACTOR, cale], { cwd: HERE, stdio: ["ignore", "pipe", "pipe"] });
+  let out = "", errBuf = "";
+  child.stdout.on("data", d => { out += d; });
+  child.stderr.on("data", d => {
+    errBuf += d;
+    const linii = errBuf.split("\n"); errBuf = linii.pop();
+    for (const l of linii) {
+      const t = l.match(/^TOTAL (\d+)/);
+      if (t) { job.total = Number(t[1]); continue; }
+      const p = l.match(/^PROGRES (\d+)\/(\d+) (\w+)/);
+      if (p) { job.pagina = Number(p[1]); job.total = Number(p[2]); job.mod = p[3]; continue; }
+      const e = l.match(/^EROARE (.+)/);
+      if (e) job.eroare = e[1];
+      const a = l.match(/^AVERTISMENT (.+)/);
+      if (a) console.log("   ⚠ " + a[1]);
+    }
+  });
+  child.on("error", e => {
+    job.stare = "eroare";
+    job.eroare = e.code === "ENOENT"
+      ? "Nu găsesc python3. Instalează-l sau setează PTP_PYTHON cu calea completă."
+      : e.message;
+    unlink(cale).catch(() => {});
+  });
+  child.on("close", code => {
+    unlink(cale).catch(() => {});
+    if (job.stare === "eroare") return;
+    if (code !== 0) {
+      job.stare = "eroare";
+      job.eroare = job.eroare || ("extractorul s-a oprit cu codul " + code);
+      console.error("   ✖ " + nume + ": " + job.eroare);
+      return;
+    }
+    try {
+      const d = JSON.parse(out);
+      const text = (d.continut || []).map(x => "[pagina " + x.p + "]\n" + x.text).join("\n\n");
+      job.rezultat = { text, pagini: d.pagini, paginiOcr: d.paginiOcr, metoda: d.metoda, limbi: d.limbi, caractere: text.length };
+      job.stare = "gata";
+      console.log(`   ✓ ${nume}: ${d.pagini} pagini (${d.paginiOcr} prin OCR), ${text.length} caractere`);
+    } catch (e) {
+      job.stare = "eroare";
+      job.eroare = "răspuns neinterpretabil de la extractor";
+      console.error("   ✖ " + nume + ": " + e.message);
+    }
+  });
+}
+
 const server = createServer(async (req, res) => {
   cors(res, req);
   if (req.method === "OPTIONS") { res.writeHead(204); return res.end(); }
@@ -97,7 +155,45 @@ const server = createServer(async (req, res) => {
   const url = new URL(req.url, "http://localhost");
 
   if (url.pathname === "/health") {
-    return json(res, 200, { ok: true, service: "ptp-bridge", model: MODEL_DEFAULT, inFlight, max: MAX_CONCURRENT });
+    return json(res, 200, {
+      ok: true, service: "ptp-bridge", model: MODEL_DEFAULT, inFlight, max: MAX_CONCURRENT,
+      extragere: true, maxUpload: MAX_UPLOAD,
+    });
+  }
+
+  // Încărcare fișier pentru extragere text + OCR
+  if (url.pathname === "/api/extract" && req.method === "POST") {
+    const nume = decodeURIComponent(req.headers["x-filename"] || "document");
+    const ext = (nume.split(".").pop() || "bin").toLowerCase().replace(/[^a-z0-9]/g, "");
+    const dir = join(tmpdir(), "ptp-extract");
+    await mkdir(dir, { recursive: true }).catch(() => {});
+    const jobId = randomUUID();
+    const cale = join(dir, jobId + "." + ext);
+    const ws = createWriteStream(cale);
+    let octeti = 0, prea_mare = false;
+    req.on("data", c => {
+      octeti += c.length;
+      if (octeti > MAX_UPLOAD && !prea_mare) { prea_mare = true; req.destroy(); ws.destroy(); }
+    });
+    req.pipe(ws);
+    ws.on("finish", () => {
+      if (prea_mare) { unlink(cale).catch(() => {}); return json(res, 413, { error: "Fișier prea mare (peste " + Math.round(MAX_UPLOAD / 1048576) + " MB)." }); }
+      console.log(`→ extrag „${nume}" (${(octeti / 1048576).toFixed(1)} MB)…`);
+      porneste_extragere(jobId, cale, nume);
+      json(res, 200, { jobId });
+    });
+    ws.on("error", e => { unlink(cale).catch(() => {}); json(res, 500, { error: "nu pot salva fișierul temporar: " + e.message }); });
+    return;
+  }
+
+  // Interogare stare extragere
+  if (url.pathname.startsWith("/api/extract/") && req.method === "GET") {
+    const job = joburi.get(url.pathname.slice("/api/extract/".length));
+    if (!job) return json(res, 404, { error: "job inexistent sau expirat" });
+    const r = { stare: job.stare, pagina: job.pagina, total: job.total, mod: job.mod };
+    if (job.stare === "gata") { r.rezultat = job.rezultat; joburi.delete(url.pathname.slice("/api/extract/".length)); }
+    if (job.stare === "eroare") { r.eroare = job.eroare; joburi.delete(url.pathname.slice("/api/extract/".length)); }
+    return json(res, 200, r);
   }
 
   if (url.pathname === "/api/claude" && req.method === "POST") {
@@ -143,5 +239,6 @@ server.listen(PORT, "127.0.0.1", () => {
   console.log("└──────────────────────────────────────────────────────────┘");
   console.log("  Deschide:  http://localhost:" + PORT);
   console.log("  Model:     " + MODEL_DEFAULT + "   (schimbă cu PTP_MODEL=sonnet)");
+  console.log("  Fișiere:   până la " + Math.round(MAX_UPLOAD / 1048576) + " MB, cu OCR automat pentru paginile scanate");
   console.log("  Oprire:    Ctrl+C\n");
 });

@@ -17,6 +17,10 @@ Pagină web cu descrierile (task-prompts) pentru capitolele unei propuneri tehni
 - **🗂 Arhivă** de proiecte-licitații (documente licitație + propunere tehnică), pe care rulează skill-ul
   de analiză; rezultatele se combină într-un corpus de recomandări care se îmbunătățește cu fiecare
   licitație adăugată. Datele rămân local, în browser (IndexedDB).
+- **Fișiere mari, cu OCR și indexare** — cu puntea pornită se încarcă documente de sute de MB (PDF, DOCX,
+  imagini). Textul se extrage local cu PDFKit; paginile scanate trec automat prin OCR nativ (Vision,
+  română + engleză). Documentele se indexează pe fragmente cu număr de pagină, iar la rularea skill-ului
+  se trimit doar fragmentele relevante, în locul trunchierii oarbe.
 - **„Descarcă HTML actualizat”** regenerează `index.html` cu descrierile curente (opțional cu parolă nouă).
 
 ## Funcțiile AI — prin abonamentul Claude Code, fără cheie API
