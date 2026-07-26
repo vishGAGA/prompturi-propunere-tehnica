@@ -10,6 +10,10 @@ Pagină web cu descrierile (task-prompts) pentru capitolele unei propuneri tehni
   formulare, clarificări, contract) și în documentațiile tehnice ale proiectului.
 - **🎯 Indicații & regenerare** la fiecare capitol: dai indicații în limbaj natural, bifezi recomandările
   skill-ului și regenerezi descrierea; poți reveni la versiunea anterioară.
+- **⚡ Îmbunătățește tot** — rulează îmbunătățirea pe toate capitolele deodată, fără să intri în fiecare.
+  Apelurile sunt eșalonate (paralelism 1–3, pauză configurabilă între ele), cu progres live, pauză, oprire,
+  reluarea doar a celor eșuate și reîncercare automată la erori temporare. Fiecare capitol păstrează
+  versiunea anterioară, deci revenirea rămâne posibilă.
 - **🗂 Arhivă** de proiecte-licitații (documente licitație + propunere tehnică), pe care rulează skill-ul
   de analiză; rezultatele se combină într-un corpus de recomandări care se îmbunătățește cu fiecare
   licitație adăugată. Datele rămân local, în browser (IndexedDB).
