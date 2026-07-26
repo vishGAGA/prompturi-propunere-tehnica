@@ -18,6 +18,9 @@ Pagină web cu descrierile (task-prompts) pentru capitolele unei propuneri tehni
   Apelurile sunt eșalonate (paralelism 1–3, pauză configurabilă între ele), cu progres live, pauză, oprire,
   reluarea doar a celor eșuate și reîncercare automată la erori temporare. Fiecare capitol păstrează
   versiunea anterioară, deci revenirea rămâne posibilă.
+- **Nimic nu se pierde la oprire** — starea rulării se salvează după fiecare capitol. Poți opri sau închide
+  pagina; la revenire butonul devine „↻ Continuă (N)” și rularea reia exact de unde a rămas, fără să
+  refacă ce era gata. La fel și analiza unei licitații: loturile deja procesate se păstrează și se reiau.
 - **🗂 Arhivă** de proiecte-licitații (documente licitație + propunere tehnică), pe care rulează skill-ul
   de analiză; rezultatele se combină într-un corpus de recomandări care se îmbunătățește cu fiecare
   licitație adăugată. Datele rămân local, în browser (IndexedDB).
