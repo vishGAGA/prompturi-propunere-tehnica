@@ -18,7 +18,10 @@ import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const INDEX = join(HERE, "..", "index.html");
+// Modulele servite: fiecare pagină se salvează în propriul fișier, ca „salvarea
+// definitivă” din modulul Proiectare + Execuție să nu suprascrie modulul Proiectare.
+const PAGINI = { "index.html": join(HERE, "..", "index.html"), "pe.html": join(HERE, "..", "pe.html") };
+const INDEX = PAGINI["index.html"];
 const EXTRACTOR = join(HERE, "extract.py");
 const PORT = Number(process.env.PTP_PORT || 8791);
 const CLAUDE = process.env.PTP_CLAUDE_BIN || "claude";
@@ -186,22 +189,25 @@ const server = createServer(async (req, res) => {
     return;
   }
 
-  // Salvarea definitivă a paginii: rescrie index.html cu descrierile consolidate
+  // Salvarea definitivă a paginii: rescrie fișierul modulului cu descrierile consolidate
   if (url.pathname === "/api/save-html" && req.method === "POST") {
+    const nume = String(req.headers["x-fisier"] || "index.html");
+    const cale = PAGINI[nume];
+    if (!cale) return json(res, 400, { error: `fișier necunoscut: ${nume} (acceptate: ${Object.keys(PAGINI).join(", ")})` });
     let html = "";
     req.on("data", c => { html += c; if (html.length > 200e6) req.destroy(); });
     req.on("end", async () => {
       if (!html.includes("/*__PAYLOAD__*/") || html.length < 50000)
         return json(res, 400, { error: "conținut invalid — salvarea a fost oprită" });
       try {
-        const vechi = await readFile(INDEX, "utf8").catch(() => null);
-        if (vechi) await writeFile(INDEX + ".bak", vechi, "utf8");
-        await writeFile(INDEX, html, "utf8");
-        console.log(`💾 index.html salvat (${(html.length / 1048576).toFixed(1)} MB); copia anterioară: index.html.bak`);
-        json(res, 200, { ok: true, octeti: html.length, backup: "index.html.bak" });
+        const vechi = await readFile(cale, "utf8").catch(() => null);
+        if (vechi) await writeFile(cale + ".bak", vechi, "utf8");
+        await writeFile(cale, html, "utf8");
+        console.log(`💾 ${nume} salvat (${(html.length / 1048576).toFixed(1)} MB); copia anterioară: ${nume}.bak`);
+        json(res, 200, { ok: true, octeti: html.length, fisier: nume, backup: nume + ".bak" });
       } catch (e) {
         console.error("   ✖ salvare eșuată: " + e.message);
-        json(res, 500, { error: "nu pot scrie index.html: " + e.message });
+        json(res, 500, { error: `nu pot scrie ${nume}: ` + e.message });
       }
     });
     return;
@@ -244,14 +250,15 @@ const server = createServer(async (req, res) => {
     return;
   }
 
-  if (req.method === "GET" && (url.pathname === "/" || url.pathname === "/index.html")) {
+  if (req.method === "GET" && (url.pathname === "/" || PAGINI[url.pathname.slice(1)])) {
+    const nume = url.pathname === "/" ? "index.html" : url.pathname.slice(1);
     try {
-      const html = await readFile(INDEX, "utf8");
+      const html = await readFile(PAGINI[nume], "utf8");
       res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
       return res.end(html);
     } catch {
       res.writeHead(404, { "content-type": "text/plain; charset=utf-8" });
-      return res.end("Nu găsesc index.html lângă folderul bridge/.");
+      return res.end(`Nu găsesc ${nume} lângă folderul bridge/.`);
     }
   }
 
