@@ -27,11 +27,17 @@ const PORT = Number(process.env.PTP_PORT || 8791);
 const CLAUDE = process.env.PTP_CLAUDE_BIN || "claude";
 const PYTHON = process.env.PTP_PYTHON || "python3";
 const MODEL_DEFAULT = process.env.PTP_MODEL || "opus";
-const TIMEOUT_MS = Number(process.env.PTP_TIMEOUT_MS || 600000);
+// O îmbunătățire durează de obicei 30–60 s. Un apel care trece de 3 minute e agățat,
+// iar cu doar 2 sloturi două astfel de apeluri blocau puntea 10 minute, timp în care
+// pagina primea „Prea multe cereri simultane”.
+const TIMEOUT_MS = Number(process.env.PTP_TIMEOUT_MS || 180000);
 const MAX_CONCURRENT = 2;
 const MAX_UPLOAD = Number(process.env.PTP_MAX_UPLOAD || 600 * 1024 * 1024); // 600 MB
 
 let inFlight = 0;
+// Apelurile în curs, ca să se poată vedea și opri cele agățate (vezi /health și /api/reset)
+const active = new Map();   // id -> {t0, child}
+let urmatorulId = 1;
 const joburi = new Map();   // jobId -> {stare, pagina, total, mod, rezultat, eroare, nume}
 
 function cors(res, req) {
@@ -63,24 +69,28 @@ function runClaude({ system, prompt, model }) {
       env: { ...process.env, CLAUDE_CODE_ENTRYPOINT: "ptp-bridge" },
       stdio: ["pipe", "pipe", "pipe"],
     });
+    const idApel = urmatorulId++;
+    active.set(idApel, { t0: Date.now(), child });
+    const gata = () => active.delete(idApel);
 
     let out = "", err = "", done = false;
     const timer = setTimeout(() => {
       if (done) return;
-      done = true; child.kill("SIGKILL");
-      reject(new Error("Claude nu a răspuns în " + Math.round(TIMEOUT_MS / 1000) + " s."));
+      done = true; gata(); child.kill("SIGKILL");
+      reject(new Error("Claude nu a răspuns în " + Math.round(TIMEOUT_MS / 1000)
+        + " s. Cel mai probabil Claude Code nu mai e autentificat: deschide un Terminal, rulează `claude`, autentifică-te, apoi încearcă din nou."));
     }, TIMEOUT_MS);
 
     child.stdout.on("data", d => { out += d; });
     child.stderr.on("data", d => { err += d; });
     child.on("error", e => {
-      if (done) return; done = true; clearTimeout(timer);
+      if (done) return; done = true; clearTimeout(timer); gata();
       reject(new Error(e.code === "ENOENT"
         ? "Nu găsesc comanda `claude`. Instalează Claude Code sau setează PTP_CLAUDE_BIN cu calea completă."
         : e.message));
     });
     child.on("close", () => {
-      if (done) return; done = true; clearTimeout(timer);
+      if (done) return; done = true; clearTimeout(timer); gata();
       let data;
       try { data = JSON.parse(out); }
       catch { return reject(new Error("Răspuns neinterpretabil de la CLI: " + (out || err || "gol").slice(0, 300))); }
@@ -158,10 +168,23 @@ const server = createServer(async (req, res) => {
   const url = new URL(req.url, "http://localhost");
 
   if (url.pathname === "/health") {
+    const acum = Date.now();
     return json(res, 200, {
       ok: true, service: "ptp-bridge", model: MODEL_DEFAULT, inFlight, max: MAX_CONCURRENT,
-      extragere: true, maxUpload: MAX_UPLOAD,
+      extragere: true, maxUpload: MAX_UPLOAD, timeout: TIMEOUT_MS,
+      apeluri: [...active.entries()].map(([id, a]) => ({ id, secunde: Math.round((acum - a.t0) / 1000) })),
     });
+  }
+
+  // Oprește apelurile în curs și eliberează sloturile — pentru cazul în care CLI-ul rămâne agățat
+  if (url.pathname === "/api/reset" && req.method === "POST") {
+    const oprite = [];
+    for (const [id, a] of active) {
+      oprite.push({ id, secunde: Math.round((Date.now() - a.t0) / 1000) });
+      try { a.child.kill("SIGKILL"); } catch {}
+    }
+    console.log(`↺ reset cerut: am oprit ${oprite.length} apel(uri) în curs`);
+    return json(res, 200, { ok: true, oprite });
   }
 
   // Încărcare fișier pentru extragere text + OCR
@@ -224,7 +247,14 @@ const server = createServer(async (req, res) => {
   }
 
   if (url.pathname === "/api/claude" && req.method === "POST") {
-    if (inFlight >= MAX_CONCURRENT) return json(res, 429, { error: "Prea multe cereri simultane. Așteaptă să se termine cea curentă." });
+    if (inFlight >= MAX_CONCURRENT) {
+      const acum = Date.now();
+      const cel_mai_vechi = Math.max(0, ...[...active.values()].map(a => Math.round((acum - a.t0) / 1000)));
+      return json(res, 429, {
+        error: `Puntea are deja ${inFlight} apeluri în curs (cel mai vechi de ${cel_mai_vechi} s). Se reia automat când se eliberează un slot.`,
+        ocupat: true, inFlight, max: MAX_CONCURRENT, cel_mai_vechi,
+      });
+    }
     let body = "", preaMare = false;
     req.on("data", c => {
       body += c;
